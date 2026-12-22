@@ -1,0 +1,31 @@
+**CROWDRIPPLE — YOUR ASSIGNED ROLE: DATA COLLECTION & VALIDATION**
+
+Your responsibility is to collect and organise Ballari city bus-related geographical and route information and build the data validation module.
+
+**Follow these steps:**
+
+1. Open https://overpass-turbo.eu/
+2. Collect mapped bus stops within Ballari using OpenStreetMap.
+3. Export the results as CSV and save as `data/stops.csv`.
+4. Create `data/routes.csv` with columns:
+   `route_id,route_name,start_stop,end_stop,operator,verification_status,source`
+5. Create `data/passenger_counts.csv` with columns:
+   `bus_id,route_id,stop_id,observation_time,boarding,alighting,occupancy,capacity,data_status`
+6. Create `data/bus_events.csv` with columns:
+   `bus_id,route_id,stop_id,scheduled_arrival,actual_arrival,scheduled_departure,actual_departure,data_status`
+7. Create `src/data_loader.py` to load CSV files using Pandas.
+8. Create `src/data_validation.py` to check missing values, duplicates, invalid passenger counts, invalid times and missing references.
+
+**Important:** We do not have field-survey data. Clearly label simulated records as simulated. Do not claim that every mapped stop is an active KKRTC bus stop.
+
+**Your files:**
+- `data/stops.csv`
+- `data/routes.csv`
+- `data/passenger_counts.csv`
+- `data/bus_events.csv`
+- `src/data_loader.py`
+- `src/data_validation.py`
+
+**Your final output:** Clean, organised datasets and working validation/loading functions that the other members can use.
+
+Do not edit other members' files. Push your work to your assigned GitHub branch: `feature/data-validation`.
