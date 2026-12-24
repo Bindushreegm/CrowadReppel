@@ -113,7 +113,7 @@ with passenger:
         "pages/passenger.py",
         label="Open Passenger Portal",
         icon="👥",
-        use_container_width=True,
+        width="stretch",
     )
 
 with authority:
@@ -134,7 +134,7 @@ with authority:
         "pages/authority.py",
         label="Open Authority Dashboard",
         icon="📊",
-        use_container_width=True,
+        width="stretch",
     )
 
 st.markdown("""

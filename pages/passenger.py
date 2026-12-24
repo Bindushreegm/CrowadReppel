@@ -103,13 +103,13 @@ st.divider()
 
 left, right = st.columns(2)
 with left:
-    st.plotly_chart(plot_bus_occupancy(view_df), use_container_width=True)
+    st.plotly_chart(plot_bus_occupancy(view_df), width="stretch")
 with right:
     first_bus = view_df["bus_id"].iloc[0]
     bus_seq = summary_df[summary_df["bus_id"] == first_bus].copy()
     if "name" in bus_seq.columns:
         bus_seq["stop_label"] = bus_seq["stop_id"].astype(str) + " (" + bus_seq["name"].fillna("").astype(str) + ")"
-    st.plotly_chart(plot_delay_propagation(bus_seq), use_container_width=True)
+    st.plotly_chart(plot_delay_propagation(bus_seq), width="stretch")
 
 st.subheader("Bus & Stop Schedule Details")
 cols = [
@@ -119,11 +119,11 @@ cols = [
         "crowding_percentage", "crowding_level", "propagated_delay",
     ] if c in view_df.columns
 ]
-st.dataframe(view_df[cols], use_container_width=True)
+st.dataframe(view_df[cols], width="stretch")
 
 if not stops_df.empty:
     with st.expander("Stop Information Directory"):
-        st.dataframe(stops_df, use_container_width=True)
+        st.dataframe(stops_df, width="stretch")
 
 st.divider()
 st.caption("CrowdRipple | Passenger Information Portal")

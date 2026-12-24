@@ -17,8 +17,11 @@ DARK_LAYOUT = dict(
     template="plotly_dark",
     paper_bgcolor="rgba(0,0,0,0)",
     plot_bgcolor="rgba(23,35,56,0.65)",
-    font=dict(color="#f1f5f9"),
-    margin=dict(l=40, r=20, t=50, b=40),
+    font=dict(color="#f1f5f9", size=13),
+    title_font=dict(color="#ffffff", size=16),
+    margin=dict(l=50, r=25, t=65, b=70),
+    xaxis=dict(automargin=True, gridcolor="rgba(148,163,184,0.18)"),
+    yaxis=dict(automargin=True, gridcolor="rgba(148,163,184,0.18)"),
 )
 
 
@@ -42,7 +45,7 @@ def plot_bus_occupancy(df: pd.DataFrame) -> go.Figure:
         color_discrete_map=CROWDING_COLORS,
         hover_data=[c for c in ["bus_id", "route_id", "stop_id", "occupancy", "capacity", "crowding_level"] if c in plot_df.columns],
         title="Bus Occupancy & Crowding Level",
-        labels={"label": "Bus / Stop", y_col: y_title, "crowding_level": "Crowding Level"},
+        labels={"label": "Bus / Stop", y_col: y_title, "crowding_level": "Crowding"},
     )
     if y_col == "crowding_percentage":
         fig.add_hline(
@@ -51,8 +54,12 @@ def plot_bus_occupancy(df: pd.DataFrame) -> go.Figure:
             line_color="#ef4444",
             annotation_text="100% Capacity",
             annotation_position="top right",
+            annotation_font_color="#fca5a5",
         )
-    fig.update_layout(**DARK_LAYOUT)
+    fig.update_layout(
+        legend=dict(orientation="h", yanchor="top", y=-0.25, xanchor="center", x=0.5),
+        **DARK_LAYOUT,
+    )
     return fig
 
 
@@ -89,10 +96,13 @@ def plot_crowded_stops(stops_demand_df: pd.DataFrame) -> go.Figure:
         orientation="h",
         color="total_boarding",
         color_continuous_scale="YlOrRd",
-        title="Crowded Stop Identification (Total Boarding Demand)",
-        labels={"total_boarding": "Total Boarding Passengers", label_col: "Stop"},
+        title="Crowded Stops (Total Boarding Demand)",
+        labels={"total_boarding": "Boarding", label_col: ""},
     )
-    fig.update_layout(**DARK_LAYOUT)
+    fig.update_layout(
+        coloraxis_colorbar=dict(title="Boarding"),
+        **DARK_LAYOUT,
+    )
     return fig
 
 
@@ -107,15 +117,18 @@ def plot_scheduled_vs_actual(events_df: pd.DataFrame) -> go.Figure:
         y="arrival_delay_min",
         color="bus_id" if "bus_id" in plot_df.columns else None,
         hover_data=[c for c in ["route_id", "stop_id", "scheduled_arrival", "actual_arrival", "arrival_delay_min"] if c in plot_df.columns],
-        title="Scheduled vs. Actual Arrival Delay (Minutes)",
-        labels={"label": "Bus / Stop", "arrival_delay_min": "Arrival Delay (min)", "bus_id": "Bus"},
+        title="Scheduled vs. Actual Arrival Delay (min)",
+        labels={"label": "Bus / Stop", "arrival_delay_min": "Delay (min)", "bus_id": "Bus"},
     )
     fig.add_hline(y=0, line_color="#94a3b8", line_width=1)
-    fig.update_layout(**DARK_LAYOUT)
+    fig.update_layout(
+        legend=dict(orientation="h", yanchor="top", y=-0.25, xanchor="center", x=0.5),
+        **DARK_LAYOUT,
+    )
     return fig
 
 
-def plot_delay_by_stop(df: pd.DataFrame, value_col: str = "additional_delay", title: str = "Delay by Stop (Minutes)") -> go.Figure:
+def plot_delay_by_stop(df: pd.DataFrame, value_col: str = "additional_delay", title: str = "Delay by Stop (min)") -> go.Figure:
     """Bar chart of average or stop-level delay by stop."""
     grouped = df.groupby("stop_id", as_index=False)[value_col].mean()
     fig = px.bar(
@@ -127,7 +140,10 @@ def plot_delay_by_stop(df: pd.DataFrame, value_col: str = "additional_delay", ti
         title=title,
         labels={"stop_id": "Stop ID", value_col: "Delay (min)"},
     )
-    fig.update_layout(**DARK_LAYOUT)
+    fig.update_layout(
+        coloraxis_colorbar=dict(title="Min"),
+        **DARK_LAYOUT,
+    )
     return fig
 
 
@@ -159,14 +175,14 @@ def plot_delay_propagation(df: pd.DataFrame) -> go.Figure:
         title="Delay Propagation Across Stops",
         xaxis_title="Stop Sequence",
         yaxis_title="Delay (minutes)",
-        legend=dict(orientation="h", yanchor="bottom", y=1.02, xanchor="right", x=1),
+        legend=dict(orientation="h", yanchor="top", y=-0.28, xanchor="center", x=0.5),
         **DARK_LAYOUT,
     )
     return fig
 
 
 def plot_intervention_comparison(df: pd.DataFrame) -> go.Figure:
-    """Grouped bar + line chart comparing Normal, Additional Bus, and Dispatch Adjustment."""
+    """Grouped bar chart comparing Normal, Additional Bus, and Dispatch Adjustment."""
     x_vals = df["stop_label"] if "stop_label" in df.columns else df["stop_id"]
 
     fig = go.Figure()
@@ -179,13 +195,13 @@ def plot_intervention_comparison(df: pd.DataFrame) -> go.Figure:
     fig.add_trace(go.Bar(
         x=x_vals,
         y=df["additional_bus_delay"],
-        name="Additional Bus Scenario",
+        name="Additional Bus",
         marker_color="#38bdf8",
     ))
     fig.add_trace(go.Bar(
         x=x_vals,
         y=df["dispatch_adjustment_delay"],
-        name="Dispatch Adjustment Scenario",
+        name="Dispatch Adjustment",
         marker_color="#22c55e",
     ))
 
@@ -194,7 +210,7 @@ def plot_intervention_comparison(df: pd.DataFrame) -> go.Figure:
         title="Intervention Scenario Comparison by Stop",
         xaxis_title="Stop Sequence",
         yaxis_title="Estimated Delay (minutes)",
-        legend=dict(orientation="h", yanchor="bottom", y=1.02, xanchor="right", x=1),
+        legend=dict(orientation="h", yanchor="top", y=-0.28, xanchor="center", x=0.5),
         **DARK_LAYOUT,
     )
     return fig

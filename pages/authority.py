@@ -172,10 +172,10 @@ if section == "A. Overview":
     )
 
     c1, c2, c3, c4 = st.columns(4)
-    c1.metric("Buses in Dataset", num_buses)
-    c2.metric("Routes in Dataset", num_routes)
-    c3.metric("High-Crowding Observations", high_crowding_obs)
-    c4.metric("Delayed Bus Observations", delayed_bus_obs)
+    c1.metric("Buses", num_buses)
+    c2.metric("Routes", num_routes)
+    c3.metric("High Crowding", high_crowding_obs)
+    c4.metric("Delayed Buses", delayed_bus_obs)
 
     st.divider()
 
@@ -184,15 +184,15 @@ if section == "A. Overview":
     else:
         left, right = st.columns(2)
         with left:
-            st.plotly_chart(plot_bus_occupancy(crowded_buses_df), use_container_width=True)
+            st.plotly_chart(plot_bus_occupancy(crowded_buses_df), width="stretch")
         with right:
             if not events_with_delay.empty and events_with_delay["arrival_delay_min"].notna().any():
-                st.plotly_chart(plot_scheduled_vs_actual(events_with_delay.dropna(subset=["arrival_delay_min"])), use_container_width=True)
+                st.plotly_chart(plot_scheduled_vs_actual(events_with_delay.dropna(subset=["arrival_delay_min"])), width="stretch")
             else:
-                st.plotly_chart(plot_crowding_distribution(crowded_buses_df), use_container_width=True)
+                st.plotly_chart(plot_crowding_distribution(crowded_buses_df), width="stretch")
 
         st.subheader("Loaded Passenger Observations")
-        st.dataframe(crowded_buses_df, use_container_width=True)
+        st.dataframe(crowded_buses_df, width="stretch")
 
 
 # ==============================================================================
@@ -214,11 +214,11 @@ elif section == "B. Crowding Analysis":
             else crowded_buses_df[crowded_buses_df["route_id"].astype(str) == route_filter]
         )
 
-        st.plotly_chart(plot_bus_occupancy(filtered_df), use_container_width=True)
+        st.plotly_chart(plot_bus_occupancy(filtered_df), width="stretch")
 
         col1, col2 = st.columns(2)
         with col1:
-            st.plotly_chart(plot_crowding_distribution(filtered_df), use_container_width=True)
+            st.plotly_chart(plot_crowding_distribution(filtered_df), width="stretch")
         with col2:
             filtered_stops = pd.DataFrame(identify_crowded_stops(filtered_df.to_dict("records")))
             if not filtered_stops.empty:
@@ -228,7 +228,7 @@ elif section == "B. Crowding Analysis":
                 filtered_stops["stop_label"] = (
                     filtered_stops["stop_id"].astype(str) + " — " + filtered_stops["stop_name"]
                 )
-                st.plotly_chart(plot_crowded_stops(filtered_stops), use_container_width=True)
+                st.plotly_chart(plot_crowded_stops(filtered_stops), width="stretch")
 
         st.subheader("Crowding Classification Table")
         display_cols = [
@@ -238,13 +238,13 @@ elif section == "B. Crowding Analysis":
                 "crowding_percentage", "crowding_level",
             ] if c in filtered_df.columns
         ]
-        st.dataframe(filtered_df[display_cols], use_container_width=True)
+        st.dataframe(filtered_df[display_cols], width="stretch")
 
         st.subheader("Crowded Stop Identification")
         if not filtered_stops.empty:
             st.dataframe(
                 filtered_stops[["stop_id", "stop_name", "total_boarding"]],
-                use_container_width=True,
+                width="stretch",
             )
 
 
@@ -263,7 +263,7 @@ elif section == "C. Delay Analysis":
         c2.metric("Maximum Arrival Delay", f"{valid_ev['arrival_delay_min'].max():.2f} min")
         c3.metric("On-Time Observations", int((valid_ev["arrival_delay_min"] <= 0).sum()))
 
-        st.plotly_chart(plot_scheduled_vs_actual(valid_ev), use_container_width=True)
+        st.plotly_chart(plot_scheduled_vs_actual(valid_ev), width="stretch")
         st.dataframe(
             valid_ev[[
                 c for c in [
@@ -271,7 +271,7 @@ elif section == "C. Delay Analysis":
                     "scheduled_arrival", "actual_arrival", "arrival_delay_min",
                 ] if c in valid_ev.columns
             ]],
-            use_container_width=True,
+            width="stretch",
         )
     else:
         st.info("Scheduled vs. actual arrival timestamps are not available in `bus_events.csv`.")
@@ -305,11 +305,11 @@ elif section == "C. Delay Analysis":
             col_left, col_right = st.columns(2)
             with col_left:
                 st.plotly_chart(
-                    plot_delay_by_stop(prop_df, value_col="additional_delay", title="Additional Passenger-Service Delay by Stop"),
-                    use_container_width=True,
+                    plot_delay_by_stop(prop_df, value_col="additional_delay", title="Service Delay by Stop (min)"),
+                    width="stretch",
                 )
             with col_right:
-                st.plotly_chart(plot_delay_propagation(prop_df), use_container_width=True)
+                st.plotly_chart(plot_delay_propagation(prop_df), width="stretch")
 
             st.dataframe(
                 prop_df[[
@@ -319,7 +319,7 @@ elif section == "C. Delay Analysis":
                         "additional_delay", "propagated_delay",
                     ] if c in prop_df.columns
                 ]],
-                use_container_width=True,
+                width="stretch",
             )
         except Exception as exc:
             st.error(f"Delay propagation error: {exc}")
@@ -406,21 +406,21 @@ elif section == "D. Intervention Simulation":
             avg_dispatch = sim_df["dispatch_adjustment_delay"].mean()
 
             k1, k2, k3 = st.columns(3)
-            k1.metric("Normal Operation (Avg Delay)", f"{avg_normal:.2f} min")
+            k1.metric("Normal (Avg Delay)", f"{avg_normal:.2f} min")
             k2.metric(
-                "Additional Bus Scenario (Avg Delay)",
+                "Additional Bus",
                 f"{avg_add_bus:.2f} min",
                 delta=f"{avg_add_bus - avg_normal:.2f} min",
                 delta_color="inverse",
             )
             k3.metric(
-                "Dispatch Adjustment (Avg Delay)",
+                "Dispatch Adjustment",
                 f"{avg_dispatch:.2f} min",
                 delta=f"{avg_dispatch - avg_normal:.2f} min",
                 delta_color="inverse",
             )
 
-            st.plotly_chart(plot_intervention_comparison(sim_df), use_container_width=True)
+            st.plotly_chart(plot_intervention_comparison(sim_df), width="stretch")
 
             st.subheader("Comparison of Estimated Results")
             summary_table = pd.DataFrame([
@@ -446,7 +446,7 @@ elif section == "D. Intervention Simulation":
                     "Avg Delay Saved vs. Normal (min)": round(avg_normal - avg_dispatch, 2),
                 },
             ])
-            st.dataframe(summary_table, use_container_width=True)
+            st.dataframe(summary_table, width="stretch")
 
             st.subheader("Stop-by-Stop Simulation Breakdown")
             st.dataframe(
@@ -455,7 +455,7 @@ elif section == "D. Intervention Simulation":
                     "normal_delay", "additional_bus_delay", "dispatch_adjustment_delay",
                     "saved_additional_bus", "saved_dispatch_adjustment",
                 ]],
-                use_container_width=True,
+                width="stretch",
             )
             st.caption(
                 "Note: Intervention outputs are model-based estimates driven by the selected parameters, "
@@ -477,7 +477,7 @@ elif section == "E. Data Management":
 
     col_btn1, col_btn2 = st.columns(2)
     with col_btn1:
-        if st.button("Load from local data/ folder", use_container_width=True):
+        if st.button("Load from local data/ folder", width="stretch"):
             try:
                 loaded = load_and_check_columns()
                 st.session_state["datasets"] = loaded
@@ -486,7 +486,7 @@ elif section == "E. Data Management":
             except Exception as exc:
                 st.error(f"Could not load local data/ files: {exc}")
     with col_btn2:
-        if st.button("Reset to Simulated Demo Dataset", use_container_width=True):
+        if st.button("Reset to Simulated Demo Dataset", width="stretch"):
             st.session_state["datasets"] = get_simulated_datasets()
             st.session_state["data_source_label"] = "Simulated demonstration dataset"
             st.rerun()
@@ -559,7 +559,7 @@ elif section == "E. Data Management":
             "Missing Required Columns": ", ".join(missing_cols) if missing_cols else "None",
             "Data / Verification Status": statuses,
         })
-    st.dataframe(pd.DataFrame(status_rows), use_container_width=True)
+    st.dataframe(pd.DataFrame(status_rows), width="stretch")
 
     # Member 1 Validation Report
     st.subheader("Data Validation Report")
@@ -578,10 +578,10 @@ elif section == "E. Data Management":
 
     with st.expander("Preview Active Datasets"):
         tab_s, tab_r, tab_p, tab_e = st.tabs(["stops.csv", "routes.csv", "passenger_counts.csv", "bus_events.csv"])
-        tab_s.dataframe(datasets["stops"], use_container_width=True)
-        tab_r.dataframe(datasets["routes"], use_container_width=True)
-        tab_p.dataframe(datasets["passenger_counts"], use_container_width=True)
-        tab_e.dataframe(datasets["bus_events"], use_container_width=True)
+        tab_s.dataframe(datasets["stops"], width="stretch")
+        tab_r.dataframe(datasets["routes"], width="stretch")
+        tab_p.dataframe(datasets["passenger_counts"], width="stretch")
+        tab_e.dataframe(datasets["bus_events"], width="stretch")
 
 st.divider()
 st.caption("CrowdRipple | Predictive Analysis and Intervention Simulation")
