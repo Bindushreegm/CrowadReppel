@@ -8,7 +8,7 @@ st.set_page_config(
     layout="wide"
 )
 
-# ---------------- PAGE HEADER ----------------
+# --------------- PAGE HEADER ---------------
 
 st.markdown("""
 <style>
