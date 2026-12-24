@@ -2,13 +2,15 @@
 import streamlit as st
 import pandas as pd
 
+from src.crowd_delay import compare_crowd_delay_scenarios
+
 st.set_page_config(
     page_title="CrowdRipple | Authority",
     page_icon="🚌",
     layout="wide"
 )
 
-# --------------- PAGE HEADER ---------------
+# ---------------- DESIGN ----------------
 
 st.markdown("""
 <style>
@@ -22,9 +24,6 @@ st.markdown("""
     border-radius: 12px;
     border: 1px solid #293950;
 }
-h1, h2, h3 {
-    color: #f1f5f9;
-}
 </style>
 """, unsafe_allow_html=True)
 
@@ -33,14 +32,13 @@ st.subheader("Transport Authority Control Centre")
 st.caption("Ballari City | Smart Public Transport Intelligence")
 
 st.warning(
-    "DEMO MODE: The following passenger, occupancy and delay "
-    "values are simulated. They are not live BMTC or Ballari bus data."
+    "DEMO MODE: Passenger counts and bus conditions below are "
+    "simulated. They are not verified live Ballari transport data."
 )
 
-# ---------------- SIDEBAR ----------------
+# ---------------- NAVIGATION ----------------
 
 st.sidebar.title("CONTROL CENTRE")
-st.sidebar.caption("Authority Dashboard")
 
 section = st.sidebar.radio(
     "Navigation",
@@ -52,24 +50,64 @@ section = st.sidebar.radio(
     ]
 )
 
+st.sidebar.info("Dataset: Simulated demonstration data")
+
+# ---------------- DEMO INPUT DATA ----------------
+
+data = [
+    {
+        "stop_id": "S1",
+        "previous_occupancy": 20,
+        "boarding": 20,
+        "alighting": 5,
+        "capacity": 40
+    },
+    {
+        "stop_id": "S2",
+        "previous_occupancy": 35,
+        "boarding": 10,
+        "alighting": 5,
+        "capacity": 40
+    },
+    {
+        "stop_id": "S3",
+        "previous_occupancy": 40,
+        "boarding": 5,
+        "alighting": 15,
+        "capacity": 40
+    }
+]
+
+# ---------------- INTERVENTION CONTROL ----------------
+
 st.sidebar.divider()
-st.sidebar.info("Data status: Simulated demonstration dataset")
 
-# ---------------- DEMO DATA ----------------
+reduction = st.sidebar.slider(
+    "Assumed intervention reduction (%)",
+    min_value=0,
+    max_value=100,
+    value=25
+)
 
-data = pd.DataFrame([
-    {"Stop": "S1", "Occupancy": 35, "Capacity": 40,
-     "Delay": 4.67, "Crowding": "High"},
-    {"Stop": "S2", "Occupancy": 40, "Capacity": 40,
-     "Delay": 4.17, "Crowding": "Very high"},
-    {"Stop": "S3", "Occupancy": 30, "Capacity": 40,
-     "Delay": 3.67, "Crowding": "High"},
-    {"Stop": "S4", "Occupancy": 18, "Capacity": 40,
-     "Delay": 2.00, "Crowding": "Moderate"},
-])
+# ACTUAL MEMBER 2 + MEMBER 3 INTEGRATION
 
-data["Utilisation"] = (
-    data["Occupancy"] / data["Capacity"] * 100
+try:
+    results = compare_crowd_delay_scenarios(
+        data=data,
+        initial_delay=5,
+        scheduled_dwell=1,
+        recovery_per_stop=0.5,
+        reduction_fraction=reduction / 100
+    )
+
+except Exception as error:
+    st.error(f"Analytics integration error: {error}")
+    st.stop()
+
+df = pd.DataFrame(results)
+
+df["occupancy_percentage"] = (
+    df["occupancy"] / df["capacity"] * 100
 )
 
 # ---------------- OVERVIEW ----------------
@@ -77,17 +115,27 @@ data["Utilisation"] = (
 if section == "Overview":
 
     st.header("City Transport Overview")
-    st.write("Monitor passenger occupancy and bus delay conditions.")
 
-    col1, col2, col3, col4 = st.columns(4)
+    c1, c2, c3, c4 = st.columns(4)
 
-    col1.metric("Demo Stops", len(data))
-    col2.metric("High Crowding Stops", 
-                int((data["Utilisation"] > 70).sum()))
-    col3.metric("Average Occupancy",
-                f"{data['Occupancy'].mean():.0f}")
-    col4.metric("Average Delay",
-                f"{data['Delay'].mean():.2f} min")
+    c1.metric("Monitored Stops", len(df))
+
+    c2.metric(
+        "High Crowding Stops",
+        int(df["crowding_level"].isin(
+            ["High", "Very high", "Over capacity"]
+        ).sum())
+    )
+
+    c3.metric(
+        "Average Occupancy",
+        f"{df['occupancy'].mean():.1f}"
+    )
+
+    c4.metric(
+        "Average Baseline Delay",
+        f"{df['baseline_delay'].mean():.2f} min"
+    )
 
     st.divider()
 
@@ -96,38 +144,42 @@ if section == "Overview":
     with left:
         st.subheader("Passenger Occupancy")
         st.bar_chart(
-            data.set_index("Stop")["Occupancy"]
+            df.set_index("stop_id")["occupancy"]
         )
 
     with right:
-        st.subheader("Delay by Stop")
-        st.bar_chart(
-            data.set_index("Stop")["Delay"]
+        st.subheader("Delay Propagation")
+        st.line_chart(
+            df.set_index("stop_id")[
+                ["baseline_delay", "intervention_delay"]
+            ]
         )
 
-    st.subheader("Transport Monitoring Table")
-    st.dataframe(data, use_container_width=True)
+    st.subheader("Transport Monitoring Data")
+    st.dataframe(df, use_container_width=True)
 
 # ---------------- CROWDING ----------------
 
 elif section == "Crowding Analysis":
 
-    st.header("Crowding Analysis")
-
-    st.write(
-        "Identify stops where passenger occupancy is approaching "
-        "or exceeding bus capacity."
-    )
+    st.header("Passenger Occupancy & Crowding")
 
     st.bar_chart(
-        data.set_index("Stop")["Utilisation"]
+        df.set_index("stop_id")["occupancy_percentage"]
     )
 
     st.subheader("Crowding Classification")
 
     st.dataframe(
-        data[["Stop", "Occupancy", "Capacity",
-              "Utilisation", "Crowding"]],
+        df[
+            [
+                "stop_id",
+                "occupancy",
+                "capacity",
+                "occupancy_percentage",
+                "crowding_level"
+            ]
+        ],
         use_container_width=True
     )
 
@@ -138,72 +190,85 @@ elif section == "Delay Analysis":
     st.header("Delay Propagation Analysis")
 
     st.write(
-        "Examine how additional passenger-service time "
-        "can contribute to delays across successive stops."
+        "Delay calculations use passenger boarding and alighting "
+        "service-time assumptions and stop recovery assumptions."
     )
 
     st.line_chart(
-        data.set_index("Stop")["Delay"]
+        df.set_index("stop_id")[
+            ["baseline_delay", "intervention_delay"]
+        ]
     )
 
     st.subheader("Delay Details")
 
     st.dataframe(
-        data[["Stop", "Delay"]],
+        df[
+            [
+                "stop_id",
+                "additional_delay",
+                "baseline_delay",
+                "intervention_delay"
+            ]
+        ],
         use_container_width=True
     )
 
-# ---------------- INTERVENTIONS ----------------
+# ---------------- INTERVENTION ----------------
 
 elif section == "Intervention Simulation":
 
-    st.header("Intervention Simulation")
+    st.header("Operational Intervention Simulation")
 
     st.write(
-        "Explore a hypothetical reduction in additional "
-        "passenger-service delays."
+        "Compare normal operations against a hypothetical "
+        "reduction in additional passenger-service delays."
     )
 
-    reduction = st.slider(
-        "Assumed reduction in additional delay (%)",
-        min_value=0,
-        max_value=100,
-        value=25
-    )
+    c1, c2, c3 = st.columns(3)
 
-    baseline = data["Delay"]
-    intervention = baseline * (1 - reduction / 100)
-
-    col1, col2, col3 = st.columns(3)
-
-    col1.metric(
+    c1.metric(
         "Baseline Average Delay",
-        f"{baseline.mean():.2f} min"
+        f"{df['baseline_delay'].mean():.2f} min"
     )
 
-    col2.metric(
-        "Simulated Average Delay",
-        f"{intervention.mean():.2f} min"
+    c2.metric(
+        "Intervention Average Delay",
+        f"{df['intervention_delay'].mean():.2f} min"
     )
 
-    col3.metric(
-        "Estimated Delay Reduction",
-        f"{(baseline.mean() - intervention.mean()):.2f} min"
+    c3.metric(
+        "Average Delay Saved",
+        f"{df['delay_saved'].mean():.2f} min"
     )
 
-    comparison = pd.DataFrame({
-        "Baseline": baseline.values,
-        "Intervention": intervention.values
-    }, index=data["Stop"])
+    comparison = df.set_index("stop_id")[
+        ["baseline_delay", "intervention_delay"]
+    ]
 
     st.subheader("Scenario Comparison")
     st.bar_chart(comparison)
 
+    st.subheader("Intervention Results")
+
+    st.dataframe(
+        df[
+            [
+                "stop_id",
+                "baseline_delay",
+                "intervention_delay",
+                "delay_saved"
+            ]
+        ],
+        use_container_width=True
+    )
+
     st.caption(
-        "Illustrative scenario only. The selected reduction "
-        "is an assumption, not a measured operational improvement."
+        "The intervention reduction is a hypothetical simulation "
+        "assumption, not a measured operational improvement."
     )
 
 st.divider()
-st.caption("CrowdRipple | Predictive Public Transport Decision Support")
-
+st.caption(
+    "CrowdRipple | Predictive Analysis and Intervention Simulation"
+)
