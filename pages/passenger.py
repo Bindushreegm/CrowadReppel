@@ -252,7 +252,22 @@ with tab_map:
     if recs:
         import pandas as pd
         demand_df = pd.DataFrame(identify_crowded_stops(recs))
-    st.plotly_chart(plot_ballari_map(route_stops_geo, demand_df), theme=None, width="stretch", key="pass_ballari_map")
+    sel_route_stops = (
+        route_stops_df[route_stops_df["route_id"].astype(str) == selected_route_id]
+        if route_stops_df is not None and not route_stops_df.empty and "route_id" in route_stops_df.columns
+        else None
+    )
+    st.plotly_chart(
+        plot_ballari_map(
+            route_stops_geo,
+            crowded_stops_df=demand_df,
+            crowded_buses_df=summary_df,
+            route_stops_df=sel_route_stops,
+        ),
+        theme=None,
+        width="stretch",
+        key="pass_ballari_map",
+    )
     st.caption("Map centered on Ballari City, Karnataka. Stop markers do not alone confirm active KKRTC service unless verified.")
 
 with tab_schedule:

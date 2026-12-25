@@ -278,60 +278,152 @@ def plot_scenario_averages(summary_df: pd.DataFrame) -> go.Figure:
 def plot_ballari_map(
     stops_df: pd.DataFrame,
     crowded_stops_df: pd.DataFrame | None = None,
+    crowded_buses_df: pd.DataFrame | None = None,
+    route_stops_df: pd.DataFrame | None = None,
+    map_style: str = "open-street-map",
 ) -> go.Figure:
-    """Interactive OpenStreetMap view strictly centered on Ballari City stops."""
+    """Interactive Ballari City map with route corridors, crowding-colored markers, and data labels."""
     map_df = stops_df.copy()
     if map_df.empty or not {"latitude", "longitude"}.issubset(map_df.columns):
         fig = go.Figure()
-        fig.update_layout(**_base_layout("Ballari City Stops Map (No coordinates loaded)", height=360, show_legend=False))
+        fig.update_layout(**_base_layout("Ballari City Stops Map (No coordinates loaded)", height=420, show_legend=False))
         return fig
 
     map_df["latitude"] = pd.to_numeric(map_df["latitude"], errors="coerce")
     map_df["longitude"] = pd.to_numeric(map_df["longitude"], errors="coerce")
-    map_df = map_df.dropna(subset=["latitude", "longitude"])
+    map_df = map_df.dropna(subset=["latitude", "longitude"]).copy()
+    map_df["stop_id"] = map_df["stop_id"].astype(str)
 
+    # Merge total boarding demand per stop (Member 2)
     if crowded_stops_df is not None and not crowded_stops_df.empty and "stop_id" in crowded_stops_df.columns:
-        map_df = map_df.merge(
-            crowded_stops_df[["stop_id", "total_boarding"]],
-            on="stop_id",
-            how="left",
-        )
-        map_df["total_boarding"] = map_df["total_boarding"].fillna(5)
-    else:
-        map_df["total_boarding"] = 10
+        cs = crowded_stops_df[["stop_id", "total_boarding"]].copy()
+        cs["stop_id"] = cs["stop_id"].astype(str)
+        map_df = map_df.merge(cs, on="stop_id", how="left")
+    if "total_boarding" not in map_df.columns:
+        map_df["total_boarding"] = 0
+    map_df["total_boarding"] = map_df["total_boarding"].fillna(0).astype(int)
 
-    fig = px.scatter_map(
-        map_df,
-        lat="latitude",
-        lon="longitude",
-        size="total_boarding",
-        color="total_boarding",
-        color_continuous_scale="YlOrRd",
-        hover_name="name" if "name" in map_df.columns else "stop_id",
-        hover_data={
-            "stop_id": True,
-            "total_boarding": True,
-            "verification_status": "verification_status" in map_df.columns,
-            "latitude": ":.4f",
-            "longitude": ":.4f",
-        },
-        size_max=22,
-        zoom=12.6,
-        center=dict(lat=15.1455, lon=76.9245),
-        map_style="carto-darkmatter",
+    # Merge peak occupancy % and crowding level per stop (Member 2)
+    if crowded_buses_df is not None and not crowded_buses_df.empty and "stop_id" in crowded_buses_df.columns:
+        cb = crowded_buses_df.copy()
+        cb["stop_id"] = cb["stop_id"].astype(str)
+        peak_by_stop = (
+            cb.sort_values("crowding_percentage", ascending=False)
+            .groupby("stop_id", as_index=False)
+            .first()[["stop_id", "crowding_percentage", "crowding_level", "occupancy", "capacity"]]
+        )
+        map_df = map_df.merge(peak_by_stop, on="stop_id", how="left")
+
+    if "crowding_level" not in map_df.columns:
+        map_df["crowding_level"] = "No data"
+    map_df["crowding_level"] = map_df["crowding_level"].fillna("No data")
+    if "crowding_percentage" not in map_df.columns:
+        map_df["crowding_percentage"] = 0.0
+    map_df["crowding_percentage"] = map_df["crowding_percentage"].fillna(0.0)
+
+    # Build concise data-driven label for each Ballari stop
+    def _make_label(row) -> str:
+        short_name = str(row.get("name", row["stop_id"]))
+        if len(short_name) > 22:
+            short_name = short_name[:20] + "…"
+        lvl = row["crowding_level"]
+        pct = row["crowding_percentage"]
+        brd = row["total_boarding"]
+        if lvl != "No data":
+            return f"{short_name} ({pct:.0f}% · {lvl} · {brd} brd)"
+        return f"{short_name} ({brd} brd)"
+
+    map_df["map_label"] = map_df.apply(_make_label, axis=1)
+    map_df["marker_color"] = map_df["crowding_level"].map(
+        lambda l: CROWDING_COLORS.get(l, "#38bdf8")
     )
+    map_df["marker_size"] = map_df["total_boarding"].apply(lambda b: max(13, min(28, 12 + int(b) * 0.35)))
+
+    fig = go.Figure()
+
+    # 1. Draw Ballari route corridor lines if route_stops is provided
+    if (
+        route_stops_df is not None
+        and not route_stops_df.empty
+        and {"route_id", "stop_id", "stop_sequence"}.issubset(route_stops_df.columns)
+    ):
+        stop_coords = map_df.set_index("stop_id")[["latitude", "longitude"]].to_dict("index")
+        route_palette = ["#2563eb", "#059669", "#d97706", "#7c3aed", "#db2777"]
+        for idx, (rid, grp) in enumerate(route_stops_df.groupby("route_id", sort=True)):
+            ordered = grp.sort_values("stop_sequence")
+            lats, lons = [], []
+            for sid in ordered["stop_id"].astype(str):
+                if sid in stop_coords:
+                    lats.append(stop_coords[sid]["latitude"])
+                    lons.append(stop_coords[sid]["longitude"])
+            if len(lats) >= 2:
+                fig.add_trace(go.Scattermap(
+                    lat=lats,
+                    lon=lons,
+                    mode="lines",
+                    line=dict(width=4, color=route_palette[idx % len(route_palette)]),
+                    name=f"Route {rid}",
+                    hoverinfo="name",
+                ))
+
+    # 2. Plot stops grouped by crowding level so legend matches actual data categories
+    level_order = ["Over capacity", "Very high", "High", "Moderate", "Low", "No data"]
+    for lvl in level_order:
+        sub = map_df[map_df["crowding_level"] == lvl]
+        if sub.empty:
+            continue
+        color = CROWDING_COLORS.get(lvl, "#38bdf8")
+        hover_texts = [
+            (
+                f"<b>{r.get('name', r['stop_id'])}</b> ({r['stop_id']})<br>"
+                f"Crowding: <b>{r['crowding_level']}</b> ({r['crowding_percentage']:.1f}%)<br>"
+                f"Total Boarding: <b>{r['total_boarding']}</b><br>"
+                f"Status: {r.get('verification_status', 'unknown')}<br>"
+                f"Coords: {r['latitude']:.4f}, {r['longitude']:.4f}"
+            )
+            for _, r in sub.iterrows()
+        ]
+        fig.add_trace(go.Scattermap(
+            lat=sub["latitude"],
+            lon=sub["longitude"],
+            mode="markers+text",
+            name=f"Crowding: {lvl}",
+            marker=dict(size=sub["marker_size"], color=color, opacity=0.95),
+            text=sub["map_label"],
+            textposition="top right",
+            textfont=dict(size=11, color="#0f172a" if map_style == "open-street-map" else "#f8fafc"),
+            hovertext=hover_texts,
+            hoverinfo="text",
+        ))
+
+    center_lat = float(map_df["latitude"].mean()) if not map_df.empty else 15.1455
+    center_lon = float(map_df["longitude"].mean()) if not map_df.empty else 76.9245
+
     fig.update_layout(
         title=dict(
-            text="Ballari City Bus Stops & Demand Hotspots",
+            text="Ballari City Bus Map — Stops & Corridors Labeled by Crowding & Demand",
             font=dict(color="#f8fafc", size=15),
             x=0.01,
-            y=0.97,
+            y=0.98,
         ),
-        height=390,
-        margin=dict(l=0, r=0, t=42, b=0),
+        map=dict(
+            style=map_style,
+            center=dict(lat=center_lat, lon=center_lon),
+            zoom=13.0,
+        ),
+        height=480,
+        margin=dict(l=0, r=0, t=72, b=0),
         paper_bgcolor="rgba(0,0,0,0)",
         font=dict(color="#e2e8f0"),
-        coloraxis_colorbar=dict(title="Boarding"),
+        legend=dict(
+            orientation="h",
+            yanchor="bottom",
+            y=1.01,
+            xanchor="left",
+            x=0.0,
+            bgcolor="rgba(15,23,42,0.75)",
+            font=dict(size=11, color="#f8fafc"),
+        ),
     )
     return fig
 

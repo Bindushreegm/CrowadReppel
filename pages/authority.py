@@ -387,7 +387,22 @@ with tab_overview:
             else:
                 st.plotly_chart(plot_crowding_distribution(crowded_buses_df), theme=None, width="stretch", key="overview_crowd_dist")
 
-        st.plotly_chart(plot_ballari_map(stops_df, crowded_stops_df), theme=None, width="stretch", key="overview_ballari_map")
+        filtered_route_stops = (
+            route_stops_df[route_stops_df["route_id"].astype(str) == global_route]
+            if global_route != "All Routes" and "route_id" in route_stops_df.columns
+            else route_stops_df
+        )
+        st.plotly_chart(
+            plot_ballari_map(
+                stops_df,
+                crowded_stops_df=crowded_stops_df,
+                crowded_buses_df=crowded_buses_df,
+                route_stops_df=filtered_route_stops,
+            ),
+            theme=None,
+            width="stretch",
+            key="overview_ballari_map",
+        )
 
         with st.expander("📋 View Loaded Passenger Observations", expanded=False):
             st.dataframe(crowded_buses_df, width="stretch")
