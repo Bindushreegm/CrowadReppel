@@ -282,7 +282,7 @@ def plot_ballari_map(
     route_stops_df: pd.DataFrame | None = None,
     map_style: str = "open-street-map",
 ) -> go.Figure:
-    """Interactive Ballari City map with route corridors, crowding-colored markers, and data labels."""
+    """Interactive Ballari City map with crowding-colored markers and data labels."""
     map_df = stops_df.copy()
     if map_df.empty or not {"latitude", "longitude"}.issubset(map_df.columns):
         fig = go.Figure()
@@ -341,32 +341,7 @@ def plot_ballari_map(
 
     fig = go.Figure()
 
-    # 1. Draw Ballari route corridor lines if route_stops is provided
-    if (
-        route_stops_df is not None
-        and not route_stops_df.empty
-        and {"route_id", "stop_id", "stop_sequence"}.issubset(route_stops_df.columns)
-    ):
-        stop_coords = map_df.set_index("stop_id")[["latitude", "longitude"]].to_dict("index")
-        route_palette = ["#2563eb", "#059669", "#d97706", "#7c3aed", "#db2777"]
-        for idx, (rid, grp) in enumerate(route_stops_df.groupby("route_id", sort=True)):
-            ordered = grp.sort_values("stop_sequence")
-            lats, lons = [], []
-            for sid in ordered["stop_id"].astype(str):
-                if sid in stop_coords:
-                    lats.append(stop_coords[sid]["latitude"])
-                    lons.append(stop_coords[sid]["longitude"])
-            if len(lats) >= 2:
-                fig.add_trace(go.Scattermap(
-                    lat=lats,
-                    lon=lons,
-                    mode="lines",
-                    line=dict(width=4, color=route_palette[idx % len(route_palette)]),
-                    name=f"Route {rid}",
-                    hoverinfo="name",
-                ))
-
-    # 2. Plot stops grouped by crowding level so legend matches actual data categories
+    # Plot stops grouped by crowding level so legend matches actual data categories
     level_order = ["Over capacity", "Very high", "High", "Moderate", "Low", "No data"]
     for lvl in level_order:
         sub = map_df[map_df["crowding_level"] == lvl]
@@ -401,7 +376,7 @@ def plot_ballari_map(
 
     fig.update_layout(
         title=dict(
-            text="Ballari City Bus Map — Stops & Corridors Labeled by Crowding & Demand",
+            text="Ballari City Bus Map — Stops Labeled by Crowding & Demand",
             font=dict(color="#f8fafc", size=15),
             x=0.01,
             y=0.98,
