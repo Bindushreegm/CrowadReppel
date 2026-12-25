@@ -1,25 +1,31 @@
-"""CrowdRipple — Authority Dashboard (Member 5 Integration)."""
+"""CrowdRipple — Government Authority Control Centre (Admin · View + Edit)."""
 from __future__ import annotations
 
 import pandas as pd
 import streamlit as st
 
+from src.auth import authenticate, get_current_user, is_admin, login_user, logout_user
 from src.crowd_delay import (
     calculate_crowd_related_delays,
     compare_crowd_delay_scenarios,
 )
 from src.crowding import identify_crowded_buses, identify_crowded_stops
-from src.data_loader import EXPECTED_COLUMNS, load_and_check_columns
 from src.data_validation import validate_data
 from src.delay_analysis import calculate_delay
 from src.demo_data import (
+    ALL_EXPECTED_COLUMNS,
+    DATA_DIR,
+    check_ballari_bounds,
     check_uploaded_columns,
+    classify_dataset_source,
     get_simulated_datasets,
     load_initial_datasets,
+    load_local_csv_datasets,
     passenger_counts_to_records,
 )
 from src.propagation import propagate_delay
 from src.visualization import (
+    plot_ballari_map,
     plot_bus_occupancy,
     plot_crowded_stops,
     plot_crowding_distribution,
@@ -31,13 +37,13 @@ from src.visualization import (
 )
 
 st.set_page_config(
-    page_title="CrowdRipple | Authority Dashboard",
+    page_title="CrowdRipple | Authority Control Centre",
     page_icon="📊",
     layout="wide",
     initial_sidebar_state="expanded",
 )
 
-# ---------------- MODERN CONTROL-CENTRE STYLING ----------------
+# ---------------- STYLING ----------------
 
 st.markdown("""
 <style>
@@ -46,8 +52,6 @@ st.markdown("""
     padding-bottom: 2rem;
     max-width: 1320px;
 }
-
-/* Header Banner */
 .dash-header {
     background: linear-gradient(135deg, #132038 0%, #1a2d4d 60%, #142642 100%);
     border: 1px solid #294066;
@@ -62,25 +66,35 @@ st.markdown("""
 }
 .dash-title {
     margin: 0;
-    font-size: 1.75rem;
+    font-size: 1.72rem;
     font-weight: 800;
     color: #ffffff;
     letter-spacing: -0.02em;
 }
 .dash-subtitle {
     margin: 4px 0 0 0;
-    font-size: 0.92rem;
+    font-size: 0.9rem;
     color: #94a3b8;
+}
+.pill-group {
+    display: flex;
+    gap: 8px;
+    flex-wrap: wrap;
 }
 .status-pill {
     display: inline-flex;
     align-items: center;
-    gap: 8px;
-    padding: 6px 14px;
+    gap: 6px;
+    padding: 6px 13px;
     border-radius: 999px;
-    font-size: 0.8rem;
+    font-size: 0.78rem;
     font-weight: 600;
     letter-spacing: 0.02em;
+}
+.status-admin {
+    background: rgba(56, 189, 248, 0.14);
+    border: 1px solid rgba(56, 189, 248, 0.45);
+    color: #7dd3fc;
 }
 .status-demo {
     background: rgba(250, 204, 21, 0.14);
@@ -92,8 +106,6 @@ st.markdown("""
     border: 1px solid rgba(52, 211, 153, 0.45);
     color: #6ee7b7;
 }
-
-/* Metric Cards — clean sizing so labels/values never clip */
 [data-testid="stMetric"] {
     background: linear-gradient(180deg, #162238 0%, #111b2e 100%);
     border: 1px solid #263854;
@@ -102,19 +114,17 @@ st.markdown("""
     box-shadow: 0 4px 14px rgba(0, 0, 0, 0.22);
 }
 [data-testid="stMetricLabel"] {
-    font-size: 0.82rem !important;
+    font-size: 0.8rem !important;
     font-weight: 600 !important;
     color: #94a3b8 !important;
     text-transform: uppercase;
     letter-spacing: 0.04em;
 }
 [data-testid="stMetricValue"] {
-    font-size: 1.65rem !important;
+    font-size: 1.62rem !important;
     font-weight: 700 !important;
     color: #f8fafc !important;
 }
-
-/* Sleek Pill-Style Horizontal Tabs */
 .stTabs [data-baseweb="tab-list"] {
     gap: 8px;
     background-color: #111b2e;
@@ -128,11 +138,10 @@ st.markdown("""
     border-radius: 10px;
     padding: 0 18px;
     font-weight: 600;
-    font-size: 0.92rem;
+    font-size: 0.91rem;
     color: #94a3b8;
     background-color: transparent;
     border: 1px solid transparent;
-    transition: all 0.15s ease;
 }
 .stTabs [data-baseweb="tab"]:hover {
     color: #f8fafc;
@@ -146,17 +155,15 @@ st.markdown("""
 .stTabs [data-baseweb="tab-highlight"] {
     display: none;
 }
-
-/* Chart / Section Container Cards */
 .section-card {
     background: #121d31;
     border: 1px solid #24344f;
     border-radius: 14px;
-    padding: 16px 20px;
+    padding: 15px 20px;
     margin-bottom: 14px;
 }
 .section-card h4 {
-    margin: 0 0 6px 0;
+    margin: 0 0 5px 0;
     color: #f8fafc;
     font-size: 1.02rem;
 }
@@ -175,21 +182,56 @@ if "datasets" not in st.session_state:
     st.session_state["datasets"] = datasets
     st.session_state["data_source_label"] = source_label
 
+# ---------------- STRICT ADMIN ACCESS GATE ----------------
+
+user = get_current_user()
+if not is_admin():
+    st.title("🏛️ Government Authority Access Required")
+    if user:
+        st.warning(
+            f"You are currently signed in as **{user['display_name']}** (View-Only Passenger). "
+            "The Authority Control Centre (editing, CSV management, and simulations) requires an Admin account."
+        )
+    else:
+        st.info("Please sign in with a Government Transport Authority (Admin) account to access the Control Centre.")
+
+    col_form, col_nav = st.columns([2, 1], gap="large")
+    with col_form:
+        with st.form("inline_admin_login", border=True):
+            st.subheader("Authority Admin Sign In")
+            a_user = st.text_input("Authority ID", placeholder="admin")
+            a_pass = st.text_input("Password", type="password", placeholder="ballari2026")
+            if st.form_submit_button("Sign In as Authority Admin", type="primary", width="stretch"):
+                authed = authenticate(a_user, a_pass, required_role="admin")
+                if authed:
+                    login_user(authed)
+                    st.rerun()
+                else:
+                    st.error("Invalid authority credentials. Demo admin: `admin` / `ballari2026`.")
+    with col_nav:
+        st.page_link("app.py", label="Back to Main Login", icon="🏠", width="stretch")
+        if user:
+            st.page_link("pages/passenger.py", label="Return to Passenger Portal", icon="👥", width="stretch")
+    st.stop()
+
 datasets: dict[str, pd.DataFrame] = st.session_state["datasets"]
-source_label: str = st.session_state.get("data_source_label", "Simulated demonstration dataset")
+source_label: str = st.session_state.get("data_source_label", classify_dataset_source(datasets))
 is_simulated = "simulated" in source_label.lower()
 
 # ---------------- SIDEBAR ----------------
 
 with st.sidebar:
     st.markdown("### 🚌 CrowdRipple")
-    st.caption("Ballari Smart Transport Intelligence")
+    st.caption("📍 Ballari City · Authority Control")
+    st.divider()
+    st.markdown(f"**Officer:** {user['display_name']}")
+    st.caption(user["department"])
     st.divider()
 
     st.markdown("**Navigation**")
-    st.page_link("app.py", label="Home", icon="🏠", width="stretch")
-    st.page_link("pages/passenger.py", label="Passenger Portal", icon="👥", width="stretch")
-    st.page_link("pages/authority.py", label="Authority Dashboard", icon="📊", width="stretch")
+    st.page_link("app.py", label="Login / Home", icon="🏠", width="stretch")
+    st.page_link("pages/authority.py", label="Authority Control Centre", icon="📊", width="stretch")
+    st.page_link("pages/passenger.py", label="Preview Passenger Portal", icon="👥", width="stretch")
 
     st.divider()
     st.markdown("**Global Filter**")
@@ -198,7 +240,7 @@ with st.sidebar:
         if not datasets["routes"].empty and "route_id" in datasets["routes"].columns
         else []
     )
-    global_route = st.selectbox("Route Scope", ["All Routes"] + all_route_ids)
+    global_route = st.selectbox("Ballari Route Scope", ["All Routes"] + all_route_ids)
 
     st.divider()
     st.markdown("**Active Dataset**")
@@ -207,20 +249,26 @@ with st.sidebar:
         f"Stops: {len(datasets['stops'])} · Routes: {len(datasets['routes'])} · "
         f"Counts: {len(datasets['passenger_counts'])}"
     )
+    if st.button("🚪 Sign Out", width="stretch"):
+        logout_user()
+        st.switch_page("app.py")
 
 # ---------------- TOP BANNER ----------------
 
 pill_class = "status-demo" if is_simulated else "status-live"
-pill_text = "● DEMO MODE · SIMULATED DATA" if is_simulated else "● ACTIVE CSV DATASET"
+pill_text = "● SIMULATED BALLARI DATA" if is_simulated else "● ACTIVE BALLARI CSV DATA"
 
 st.markdown(
     f"""
     <div class="dash-header">
         <div>
-            <h1 class="dash-title">📊 Transport Authority Control Centre</h1>
-            <p class="dash-subtitle">Real-time crowding analytics, delay propagation modeling, and intervention simulation</p>
+            <h1 class="dash-title">📊 Ballari Authority Control Centre</h1>
+            <p class="dash-subtitle">Ballari City, Karnataka · Crowding analytics, delay propagation, intervention simulation &amp; live data editing</p>
         </div>
-        <span class="status-pill {pill_class}">{pill_text}</span>
+        <div class="pill-group">
+            <span class="status-pill status-admin">🏛️ ADMIN · FULL EDIT</span>
+            <span class="status-pill {pill_class}">{pill_text}</span>
+        </div>
     </div>
     """,
     unsafe_allow_html=True,
@@ -232,6 +280,7 @@ pc_df = datasets["passenger_counts"]
 routes_df = datasets["routes"]
 stops_df = datasets["stops"]
 events_df = datasets["bus_events"]
+route_stops_df = datasets.get("route_stops", pd.DataFrame(columns=ALL_EXPECTED_COLUMNS["route_stops"]))
 
 if global_route != "All Routes":
     pc_df = pc_df[pc_df["route_id"].astype(str) == global_route] if "route_id" in pc_df.columns else pc_df
@@ -245,7 +294,6 @@ stop_name_map = (
 
 records = passenger_counts_to_records(pc_df)
 
-# Member 2: Crowding & Occupancy
 crowded_buses_df = pd.DataFrame()
 crowded_stops_df = pd.DataFrame()
 if records:
@@ -262,7 +310,6 @@ if records:
     except Exception as exc:
         st.error(f"Crowding calculation error: {exc}")
 
-# Member 3: Scheduled vs Actual Arrival Delay
 events_with_delay = pd.DataFrame()
 if not events_df.empty and {"scheduled_arrival", "actual_arrival"}.issubset(events_df.columns):
     events_with_delay = events_df.copy()
@@ -280,19 +327,19 @@ available_buses = (
     else []
 )
 
-# ---------------- TOP-LEVEL HORIZONTAL TABS ----------------
+# ---------------- HORIZONTAL PILL TABS ----------------
 
 tab_overview, tab_crowding, tab_delay, tab_sim, tab_data = st.tabs([
     "📊 Overview",
     "👥 Crowding Analysis",
     "⏱️ Delay Analysis",
     "⚡ Intervention Simulation",
-    "🗂️ Data Management",
+    "🛠️ Data Management & Editor",
 ])
 
 
 # ==============================================================================
-# TAB 1: A. OVERVIEW
+# TAB 1: OVERVIEW
 # ==============================================================================
 with tab_overview:
     num_buses = len(available_buses)
@@ -317,14 +364,14 @@ with tab_overview:
 
     c1, c2, c3, c4 = st.columns(4)
     c1.metric("Buses Tracked", num_buses)
-    c2.metric("Active Routes", num_routes)
+    c2.metric("Ballari Routes", num_routes)
     c3.metric("High Crowding", high_crowding_obs)
     c4.metric("Delayed Events", delayed_bus_obs)
 
     st.write("")
 
     if crowded_buses_df.empty:
-        st.info("No passenger count observations loaded yet. Upload CSVs in the **Data Management** tab.")
+        st.info("No passenger observations loaded yet. Upload CSVs or edit records in **Data Management & Editor**.")
     else:
         left, right = st.columns(2, gap="medium")
         with left:
@@ -340,16 +387,18 @@ with tab_overview:
             else:
                 st.plotly_chart(plot_crowding_distribution(crowded_buses_df), theme=None, width="stretch", key="overview_crowd_dist")
 
+        st.plotly_chart(plot_ballari_map(stops_df, crowded_stops_df), theme=None, width="stretch", key="overview_ballari_map")
+
         with st.expander("📋 View Loaded Passenger Observations", expanded=False):
             st.dataframe(crowded_buses_df, width="stretch")
 
 
 # ==============================================================================
-# TAB 2: B. CROWDING ANALYSIS
+# TAB 2: CROWDING ANALYSIS
 # ==============================================================================
 with tab_crowding:
     if crowded_buses_df.empty:
-        st.info("No passenger count data available. Upload `passenger_counts.csv` in **Data Management**.")
+        st.info("No passenger count data available. Upload or edit `passenger_counts.csv` in **Data Management & Editor**.")
     else:
         avg_occ = crowded_buses_df["crowding_percentage"].mean()
         peak_occ = crowded_buses_df["crowding_percentage"].max()
@@ -380,18 +429,19 @@ with tab_crowding:
                     "crowding_percentage", "crowding_level",
                 ] if c in crowded_buses_df.columns
             ]
-            st.dataframe(crowded_buses_df[display_cols], width="stretch")
+            st.dataframe(crowded_buses_df[display_cols], width="stretch", hide_index=True)
         with t2:
             st.subheader("Crowded Stop Ranking")
             if not crowded_stops_df.empty:
                 st.dataframe(
                     crowded_stops_df[["stop_id", "stop_name", "total_boarding"]],
                     width="stretch",
+                    hide_index=True,
                 )
 
 
 # ==============================================================================
-# TAB 3: C. DELAY ANALYSIS
+# TAB 3: DELAY ANALYSIS
 # ==============================================================================
 with tab_delay:
     st.subheader("Scheduled vs. Actual Arrival")
@@ -413,6 +463,7 @@ with tab_delay:
                     ] if c in valid_ev.columns
                 ]],
                 width="stretch",
+                hide_index=True,
             )
     else:
         st.info("Scheduled vs. actual arrival timestamps are not available in `bus_events.csv`.")
@@ -463,20 +514,21 @@ with tab_delay:
                         ] if c in prop_df.columns
                     ]],
                     width="stretch",
+                    hide_index=True,
                 )
         except Exception as exc:
             st.error(f"Delay propagation error: {exc}")
 
 
 # ==============================================================================
-# TAB 4: D. INTERVENTION SIMULATION
+# TAB 4: INTERVENTION SIMULATION
 # ==============================================================================
 with tab_sim:
     st.markdown(
         """
         <div class="section-card">
-            <h4>Operational Intervention Simulator</h4>
-            <p>Compare <b>Normal Operation</b> against deploying an <b>Additional Bus</b> (reducing boarding delay)
+            <h4>Operational Intervention Simulator (Ballari City)</h4>
+            <p>Compare <b>Normal Operation</b> against deploying an <b>Additional Bus</b> (reducing passenger-service delay)
             and <b>Dispatch Adjustment</b> (improving initial schedule adherence and per-stop recovery).</p>
         </div>
         """,
@@ -494,25 +546,9 @@ with tab_sim:
             sim_recovery = p4.slider("Baseline Recovery (min)", 0.0, 3.0, 0.5, 0.25)
 
             s1, s2, s3 = st.columns(3)
-            add_bus_reduction = s1.slider(
-                "Additional Bus: Delay Reduction (%)",
-                min_value=0,
-                max_value=100,
-                value=40,
-            )
-            dispatch_initial_reduction = s2.slider(
-                "Dispatch: Initial Delay Reduction (%)",
-                min_value=0,
-                max_value=100,
-                value=30,
-            )
-            dispatch_extra_recovery = s3.slider(
-                "Dispatch: Extra Recovery / Stop (min)",
-                min_value=0.0,
-                max_value=3.0,
-                value=0.5,
-                step=0.25,
-            )
+            add_bus_reduction = s1.slider("Additional Bus: Delay Reduction (%)", 0, 100, 40)
+            dispatch_initial_reduction = s2.slider("Dispatch: Initial Delay Reduction (%)", 0, 100, 30)
+            dispatch_extra_recovery = s3.slider("Dispatch: Extra Recovery / Stop (min)", 0.0, 3.0, 0.5, 0.25)
 
         sim_records = passenger_counts_to_records(pc_df[pc_df["bus_id"].astype(str) == sim_bus])
 
@@ -594,11 +630,7 @@ with tab_sim:
                 st.plotly_chart(plot_intervention_comparison(sim_df), theme=None, width="stretch", key="sim_comparison")
             with ch2:
                 st.plotly_chart(plot_scenario_averages(summary_table), theme=None, width="stretch", key="sim_averages")
-                st.dataframe(
-                    summary_table.drop(columns=["Short Name"]),
-                    width="stretch",
-                    hide_index=True,
-                )
+                st.dataframe(summary_table.drop(columns=["Short Name"]), width="stretch", hide_index=True)
 
             with st.expander("📋 Stop-by-Stop Simulation Breakdown", expanded=False):
                 st.dataframe(
@@ -608,6 +640,7 @@ with tab_sim:
                         "saved_additional_bus", "saved_dispatch_adjustment",
                     ]],
                     width="stretch",
+                    hide_index=True,
                 )
             st.caption("Model-based estimates driven by selected parameters, not measured field outcomes.")
         except Exception as exc:
@@ -615,53 +648,97 @@ with tab_sim:
 
 
 # ==============================================================================
-# TAB 5: E. DATA MANAGEMENT
+# TAB 5: DATA MANAGEMENT & LIVE ADMIN EDITOR
 # ==============================================================================
 with tab_data:
     st.markdown(
         """
         <div class="section-card">
-            <h4>CSV Upload & Data Quality Validation</h4>
-            <p>Upload CrowdRipple datasets to verify required columns and run Member 1's automated data-quality checks.</p>
+            <h4>Admin Data Editor, CSV Upload &amp; Validation (Ballari City)</h4>
+            <p>Authorities can edit Ballari stops, routes, stop sequences, passenger counts, and bus events live,
+            upload CSV files, validate with Member 1's rules, and export updated datasets.</p>
         </div>
         """,
         unsafe_allow_html=True,
     )
 
-    col_btn1, col_btn2 = st.columns(2)
-    with col_btn1:
-        if st.button("📁 Load from local data/ folder", width="stretch"):
+    b1, b2, b3 = st.columns(3)
+    with b1:
+        if st.button("📁 Load Local data/ CSVs", width="stretch"):
             try:
-                loaded = load_and_check_columns()
+                loaded, label = load_local_csv_datasets()
                 st.session_state["datasets"] = loaded
-                st.session_state["data_source_label"] = "Local data/ CSV directory"
+                st.session_state["data_source_label"] = label
                 st.rerun()
             except Exception as exc:
                 st.error(f"Could not load local data/ files: {exc}")
-    with col_btn2:
-        if st.button("🔄 Reset to Simulated Demo Dataset", width="stretch"):
-            st.session_state["datasets"] = get_simulated_datasets()
-            st.session_state["data_source_label"] = "Simulated demonstration dataset"
+    with b2:
+        if st.button("🔄 Reset Ballari Demo Data", width="stretch"):
+            demo = get_simulated_datasets()
+            st.session_state["datasets"] = demo
+            st.session_state["data_source_label"] = classify_dataset_source(demo)
             st.rerun()
+    with b3:
+        if st.button("💾 Save Active Data to data/ Folder", width="stretch"):
+            try:
+                DATA_DIR.mkdir(parents=True, exist_ok=True)
+                for key in ALL_EXPECTED_COLUMNS:
+                    datasets[key].to_csv(DATA_DIR / f"{key}.csv", index=False)
+                st.success("Saved all 5 CSV tables to `data/`.")
+            except Exception as exc:
+                st.error(f"Failed to save CSVs: {exc}")
 
     st.write("")
+    st.subheader("1. Live Table Editor (Add / Edit / Delete Rows)")
+    edit_choice = st.selectbox(
+        "Select Table to Edit",
+        ["stops", "routes", "route_stops", "passenger_counts", "bus_events"],
+        format_func=lambda k: f"{k}.csv ({len(datasets[k])} rows)",
+    )
+    edited_df = st.data_editor(
+        datasets[edit_choice],
+        num_rows="dynamic",
+        width="stretch",
+        key=f"editor_{edit_choice}",
+    )
+
+    ec1, ec2 = st.columns([2, 1])
+    with ec1:
+        if st.button(f"✅ Apply Edits to {edit_choice}.csv", type="primary", width="stretch"):
+            st.session_state["datasets"][edit_choice] = edited_df.copy()
+            st.session_state["data_source_label"] = classify_dataset_source(st.session_state["datasets"])
+            st.success(f"Updated `{edit_choice}.csv` in active session!")
+            st.rerun()
+    with ec2:
+        st.download_button(
+            label=f"⬇️ Download {edit_choice}.csv",
+            data=edited_df.to_csv(index=False).encode("utf-8"),
+            file_name=f"{edit_choice}.csv",
+            mime="text/csv",
+            width="stretch",
+        )
+
+    st.divider()
+    st.subheader("2. Upload CSV Files (5 Schemas)")
     with st.container(border=True):
-        u1, u2 = st.columns(2)
-        up_stops = u1.file_uploader("Upload stops.csv", type=["csv"], key="up_stops")
-        up_routes = u2.file_uploader("Upload routes.csv", type=["csv"], key="up_routes")
-        u3, u4 = st.columns(2)
-        up_pc = u3.file_uploader("Upload passenger_counts.csv", type=["csv"], key="up_pc")
-        up_events = u4.file_uploader("Upload bus_events.csv", type=["csv"], key="up_events")
+        u1, u2, u3 = st.columns(3)
+        up_stops = u1.file_uploader("stops.csv", type=["csv"], key="up_stops")
+        up_routes = u2.file_uploader("routes.csv", type=["csv"], key="up_routes")
+        up_route_stops = u3.file_uploader("route_stops.csv", type=["csv"], key="up_route_stops")
+        u4, u5 = st.columns(2)
+        up_pc = u4.file_uploader("passenger_counts.csv", type=["csv"], key="up_pc")
+        up_events = u5.file_uploader("bus_events.csv", type=["csv"], key="up_events")
 
         uploaded_map = {
             "stops": up_stops,
             "routes": up_routes,
+            "route_stops": up_route_stops,
             "passenger_counts": up_pc,
             "bus_events": up_events,
         }
 
         if any(f is not None for f in uploaded_map.values()):
-            if st.button("✅ Apply & Validate Uploaded CSVs", type="primary"):
+            if st.button("📤 Apply & Validate Uploaded CSVs", type="primary"):
                 updated = {k: v.copy() for k, v in datasets.items()}
                 schema_errors: list[str] = []
 
@@ -684,56 +761,62 @@ with tab_data:
                         st.error(err)
                 else:
                     st.session_state["datasets"] = updated
-                    st.session_state["data_source_label"] = "Uploaded CSV dataset"
+                    st.session_state["data_source_label"] = classify_dataset_source(updated)
                     st.success("Uploaded CSVs applied successfully!")
                     st.rerun()
 
-    st.write("")
+    st.divider()
     left_status, right_val = st.columns([3, 2], gap="medium")
 
     with left_status:
-        st.subheader("Data Status")
+        st.subheader("3. Data Status Display")
         status_rows = []
-        for name in EXPECTED_COLUMNS:
-            df = datasets[name]
+        for name in ALL_EXPECTED_COLUMNS:
+            df = datasets.get(name, pd.DataFrame())
             status_col = "data_status" if "data_status" in df.columns else (
                 "verification_status" if "verification_status" in df.columns else None
             )
             statuses = (
                 ", ".join(sorted(df[status_col].dropna().astype(str).unique().tolist()))
                 if status_col and not df.empty
-                else "Empty"
+                else ("Populated" if not df.empty else "Empty")
             )
             missing_cols = check_uploaded_columns(name, df)
             status_rows.append({
                 "Dataset": f"{name}.csv",
                 "Rows": len(df),
-                "Columns": len(df.columns),
+                "Cols": len(df.columns),
                 "Missing Cols": ", ".join(missing_cols) if missing_cols else "None",
                 "Status": statuses,
             })
         st.dataframe(pd.DataFrame(status_rows), width="stretch", hide_index=True)
 
     with right_val:
-        st.subheader("Validation Report")
+        st.subheader("4. Validation & Ballari Scope Check")
         issues = validate_data(datasets)
+        ballari_warnings = check_ballari_bounds(datasets["stops"])
         total_issues = sum(len(msgs) for msgs in issues.values())
-        if total_issues == 0:
-            st.success("All checks passed: 0 data-quality issues detected across all 4 datasets.")
-        else:
-            st.error(f"Validation detected {total_issues} issue(s):")
-            for category, messages in issues.items():
-                if messages:
-                    with st.expander(f"{category.replace('_', ' ').title()} ({len(messages)})", expanded=True):
-                        for msg in messages:
-                            st.warning(msg)
 
-    with st.expander("🔍 Preview Active Datasets", expanded=False):
-        tab_s, tab_r, tab_p, tab_e = st.tabs(["stops.csv", "routes.csv", "passenger_counts.csv", "bus_events.csv"])
-        tab_s.dataframe(datasets["stops"], width="stretch")
-        tab_r.dataframe(datasets["routes"], width="stretch")
-        tab_p.dataframe(datasets["passenger_counts"], width="stretch")
-        tab_e.dataframe(datasets["bus_events"], width="stretch")
+        if total_issues == 0 and not ballari_warnings:
+            st.success("All checks passed: 0 schema/data issues and all stops are within Ballari City.")
+        else:
+            if total_issues > 0:
+                st.error(f"Validation detected {total_issues} issue(s):")
+                for category, messages in issues.items():
+                    if messages:
+                        with st.expander(f"{category.replace('_', ' ').title()} ({len(messages)})", expanded=True):
+                            for msg in messages:
+                                st.warning(msg)
+            for warn in ballari_warnings:
+                st.warning(f"📍 Geographic Scope Warning: {warn}")
+
+    with st.expander("ℹ️ Data Accuracy & Limitations Policy"):
+        st.markdown("""
+        - Mapped OpenStreetMap objects are not proof of active KKRTC bus service.
+        - Simulated passenger counts (`data_status=simulated`) are not field-survey observations.
+        - Estimated delays and intervention results depend on model assumptions.
+        - Keep `data_status` / `verification_status` accurately labeled whenever editing or uploading records.
+        """)
 
 st.divider()
-st.caption("CrowdRipple | Ballari Smart Transport Intelligence · Authority Control Centre")
+st.caption("CrowdRipple | Ballari City Smart Transport · Government Authority Control Centre")

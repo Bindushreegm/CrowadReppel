@@ -273,3 +273,65 @@ def plot_scenario_averages(summary_df: pd.DataFrame) -> go.Figure:
     layout["yaxis"]["autorange"] = "reversed"
     fig.update_layout(**layout)
     return fig
+
+
+def plot_ballari_map(
+    stops_df: pd.DataFrame,
+    crowded_stops_df: pd.DataFrame | None = None,
+) -> go.Figure:
+    """Interactive OpenStreetMap view strictly centered on Ballari City stops."""
+    map_df = stops_df.copy()
+    if map_df.empty or not {"latitude", "longitude"}.issubset(map_df.columns):
+        fig = go.Figure()
+        fig.update_layout(**_base_layout("Ballari City Stops Map (No coordinates loaded)", height=360, show_legend=False))
+        return fig
+
+    map_df["latitude"] = pd.to_numeric(map_df["latitude"], errors="coerce")
+    map_df["longitude"] = pd.to_numeric(map_df["longitude"], errors="coerce")
+    map_df = map_df.dropna(subset=["latitude", "longitude"])
+
+    if crowded_stops_df is not None and not crowded_stops_df.empty and "stop_id" in crowded_stops_df.columns:
+        map_df = map_df.merge(
+            crowded_stops_df[["stop_id", "total_boarding"]],
+            on="stop_id",
+            how="left",
+        )
+        map_df["total_boarding"] = map_df["total_boarding"].fillna(5)
+    else:
+        map_df["total_boarding"] = 10
+
+    fig = px.scatter_map(
+        map_df,
+        lat="latitude",
+        lon="longitude",
+        size="total_boarding",
+        color="total_boarding",
+        color_continuous_scale="YlOrRd",
+        hover_name="name" if "name" in map_df.columns else "stop_id",
+        hover_data={
+            "stop_id": True,
+            "total_boarding": True,
+            "verification_status": "verification_status" in map_df.columns,
+            "latitude": ":.4f",
+            "longitude": ":.4f",
+        },
+        size_max=22,
+        zoom=12.6,
+        center=dict(lat=15.1455, lon=76.9245),
+        map_style="carto-darkmatter",
+    )
+    fig.update_layout(
+        title=dict(
+            text="Ballari City Bus Stops & Demand Hotspots",
+            font=dict(color="#f8fafc", size=15),
+            x=0.01,
+            y=0.97,
+        ),
+        height=390,
+        margin=dict(l=0, r=0, t=42, b=0),
+        paper_bgcolor="rgba(0,0,0,0)",
+        font=dict(color="#e2e8f0"),
+        coloraxis_colorbar=dict(title="Boarding"),
+    )
+    return fig
+
